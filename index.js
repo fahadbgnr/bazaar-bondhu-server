@@ -33,6 +33,7 @@ async function run() {
         await client.connect();
         const database = client.db('localMarket');
         const productCollection = database.collection('products');
+        const advertisementsCollection = database.collection('advertisements');
 
 
         // GET: Get All Products 
@@ -66,6 +67,46 @@ async function run() {
             } catch (error) {
                 console.error('❌ Error fetching product:', error.message);
                 res.status(500).send({ message: 'Failed to fetch product' });
+            }
+        });
+
+
+        // Get all ads for a vendor
+        app.get('/advertisements', async (req, res) => {
+            try {
+                const vendorEmail = req.query.vendorEmail;
+                if (!vendorEmail) {
+                    return res.status(400).send({ message: 'Vendor email is required' });
+                }
+
+                const ads = await advertisementsCollection
+                    .find({ vendorEmail })
+                    .toArray();
+
+                res.send(ads);
+            } catch (error) {
+                console.error('❌ Error fetching advertisements:', error.message);
+                res.status(500).send({ message: 'Failed to fetch advertisements' });
+            }
+        });
+
+        // Add new advertisement
+        app.post('/advertisements', async (req, res) => {
+            try {
+                const ad = req.body;
+
+                // Validate required fields
+                if (!ad.title || !ad.description || !ad.image || !ad.vendorEmail) {
+                    return res.status(400).send({ message: 'Missing required fields' });
+                }
+
+                ad.status = ad.status || 'pending';
+
+                const result = await advertisementsCollection.insertOne(ad);
+                res.status(201).send({ acknowledged: result.acknowledged, insertedId: result.insertedId });
+            } catch (error) {
+                console.error('❌ Error adding advertisement:', error.message);
+                res.status(500).send({ message: 'Failed to add advertisement' });
             }
         });
 
@@ -118,6 +159,79 @@ async function run() {
                 res.status(500).send({ message: 'Internal server error' });
             }
         });
+
+        // Update advertisement (only by owner)
+        app.put('/advertisements/:id', async (req, res) => {
+            try {
+                const { id } = req.params;
+                const updateData = req.body;
+
+                if (!ObjectId.isValid(id)) {
+                    return res.status(400).send({ message: 'Invalid advertisement ID' });
+                }
+
+                const existingAd = await advertisementsCollection.findOne({ _id: new ObjectId(id) });
+                if (!existingAd) {
+                    return res.status(404).send({ message: 'Advertisement not found' });
+                }
+
+                // Check ownership
+                if (existingAd.vendorEmail !== updateData.vendorEmail) {
+                    return res.status(403).send({ message: 'Not authorized to update this advertisement' });
+                }
+
+                const updateDoc = {
+                    $set: {
+                        title: updateData.title,
+                        description: updateData.description,
+                        image: updateData.image,
+                        status: updateData.status || existingAd.status,
+                    },
+                };
+
+                const result = await advertisementsCollection.updateOne({ _id: new ObjectId(id) }, updateDoc);
+
+                if (result.modifiedCount === 0) {
+                    return res.status(400).send({ message: 'No changes made to the advertisement' });
+                }
+
+                res.send({ acknowledged: result.acknowledged, modifiedCount: result.modifiedCount });
+            } catch (error) {
+                console.error('❌ Error updating advertisement:', error.message);
+                res.status(500).send({ message: 'Failed to update advertisement' });
+            }
+        });
+
+        // Delete advertisement (only by owner)
+        app.delete('/advertisements/:id', async (req, res) => {
+            try {
+                const { id } = req.params;
+                const vendorEmail = req.query.vendorEmail;
+
+                if (!ObjectId.isValid(id)) {
+                    return res.status(400).send({ message: 'Invalid advertisement ID' });
+                }
+                if (!vendorEmail) {
+                    return res.status(400).send({ message: 'Vendor email required for authorization' });
+                }
+
+                // ✅ Ownership Check
+                const existingAd = await advertisementsCollection.findOne({ _id: new ObjectId(id) });
+                if (!existingAd) {
+                    return res.status(404).send({ message: 'Advertisement not found' });
+                }
+                if (existingAd.vendorEmail !== vendorEmail) {
+                    return res.status(403).send({ message: 'Not authorized to delete this advertisement' });
+                }
+
+                const result = await advertisementsCollection.deleteOne({ _id: new ObjectId(id) });
+                res.send(result);
+            } catch (error) {
+                console.error('❌ Error deleting advertisement:', error.message);
+                res.status(500).send({ message: 'Failed to delete advertisement' });
+            }
+        });
+
 
 
         // DELETE: Delete a product by ID
