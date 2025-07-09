@@ -1,0 +1,13 @@
+{
+  "type": "service_account",
+  "project_id": "bazaar-bondhu",
+  "private_key_id": "812ec2e7596461cb7663071d5dfd905a8d02f715",
+  "private_key": "-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQC92LZuJYGxomU3\nSej7v0/QQSVkmdec1lkHBebnrdyiC+LTnQlrmpxW+o4iJhrYPcAcYhF96IASMKJj\n6BZXRMtMNojGQ8fI2SnbHXP2y76ZXyhKp/XDaDs+oJwOtr6ju4b3iXJS/3vF50we\n2bWaqtxV9w+9lIgwNhqbbJkeqnTGnRhINoEz+UERQXU15ww3y5jf3e1YAKptouzQ\nctXdj5ePxO2ojb9s/TaQwIYo7Z8i5t/yvV8Dew2NQygDEnKC4glH6EL6JQ4K8169\nWivwm3dVWCCAq9wyMjEiwgHjCKXF+e+8hINwFBho1+UDsAgFrbFBd5IU946q8VVZ\nOPiX8YV5AgMBAAECggEAFD+fBZR+hsG5ZfI+JUu8aYvpPxehhZrfF/6rKB7FH4uA\n/+0J6i4taqGCs2W5C0Na0CwtjW5U6pvBVkKUz24I+PIAGJV2I5f1/ObhTXthst4R\nYBUWA2eEmiNrQa6AGtqPhKtmRC/3tZ374nZ6BisfIRQe26uR8wJySA2HL1wi5GQB\n5TS+rZNG5aTXUagyRSxh9dnm6jJ7xbTnvUToe8SJ4Z3L/GOhVEU32uMfs//mE4Bx\nymQikj+BIX3gUKlpQclBYjgybk55is9SzdsPaKhqV/otEIUfAO4OYNjugyyKJCBO\nPD1at6xYqwBp/bMIxWKcThpy3pbLbOjdYIdx633f+QKBgQDsQZsyVRLX4FSRwHs0\n0+YLvqc7j/pPsQU1yAmQR/JxY0p4ta6FEgivMo74AYUsiNyaUIrCAtr9r6DPUUzE\nrjhQs5rDViKoYJCJmuIzVoNKkwRf0ieSkuSSMZ96UOFbCNJsdtskexX3Wh0U0vEd\n6Z5zZMWjT2KfrEqGizDNj1tWwwKBgQDNtjsQq/6jdl+hz4iOmvRzxw0P09b25Lsb\nhaQGfltivmYujRJwMiLjzWuxMsakI5RxVOygbljjXjhKibdAkykzukKiV268V/Nv\n78lNgZAeGF+6Ix619BXCJBExgFDZLk4smbEG4DmFNfNlrzTmI42tnJNtFfJS14bc\nhjgg9t5HEwKBgE5fBQiRSArsk6E15KkFkc5blEYh4LsG0d+hV+rQsxACC/Y27ome\nDdtwPhTvDCpVzDg0d5McN2DoHcQoB/tGf8/lhHU/4YdRYSEEi/zTugHG+zB+Gjp5\nF/GXHHwK0HbOWl84nkFfw02mSvdZcjqmALXuu9EMyH6HPMGc8rd90qLZAoGBAKEk\noTw8H2rZLazJr8VWKSwQv3Col3osT04N8CGOFfRSBiVtKQZun9onbrcOeYDWxk/J\nINvD1Sm3Aw2Qt9aD8QCuZchaCUrM8su64MwwND7/BO4A2Ovb2reMHVPTmoGmvmI9\nuukR+L0bOCFtkFi/fRqEzw/i40J1xxU0pv9bo1+1AoGBAKifXMUFKxvAxtGW2Pg7\ny2UP2JjvpSvtMgD5vVgHuOBPzIU/UvqcZWxndX93HL/qoz+8+udqlbc5KjG7TFkT\ncdVOcmyoKQn2SAfPDmva2gupg6x10YRT34GfnXmIpnw+t3+VUTXug7gD1t2ByBcG\n1fa6nEDVqiwcNaFdG5x/0LIp\n-----END PRIVATE KEY-----\n",
+  "client_email": "firebase-adminsdk-fbsvc@bazaar-bondhu.iam.gserviceaccount.com",
+  "client_id": "101180106707108591812",
+  "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+  "token_uri": "https://oauth2.googleapis.com/token",
+  "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/firebase-adminsdk-fbsvc%40bazaar-bondhu.iam.gserviceaccount.com",
+  "universe_domain": "googleapis.com"
+}

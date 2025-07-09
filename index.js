@@ -2,7 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
-
+const admin = require("firebase-admin");
 // Load environment variables from .env file
 dotenv.config();
 
@@ -12,6 +12,14 @@ const port = process.env.PORT || 5000;
 // Middleware
 app.use(cors());
 app.use(express.json());
+
+
+
+const serviceAccount = require("./firebase-admin-key.json");
+
+admin.initializeApp({
+  credential: admin.credential.cert(serviceAccount)
+});
 
 
 
@@ -37,10 +45,31 @@ async function run() {
         const advertisementsCollection = database.collection('advertisements');
 
 
+        // custom middlewares
+        const verifyFBToken = async (req, res, next) => {
+            const authHeader = req.headers.authorization;
+            if (!authHeader) {
+                return res.status(401).send({ message: 'unauthorized access' })
+            }
+            const token = authHeader.split(' ')[1];
+            if (!token) {
+                return res.status(401).send({ message: 'unauthorized access' })
+            }
+
+            // verify the token
+            try {
+                const decoded = await admin.auth().verifyIdToken(token);
+                req.decoded = decoded;
+                next();
+            }
+            catch (error) {
+                return res.status(403).send({ message: 'forbidden access' })
+            }
+        }
 
         // GET: Get All Products 
 
-        app.get('/products', async (req, res) => {
+        app.get('/products',verifyFBToken, async (req, res) => {
             try {
                 const { vendorEmail, status, startDate, endDate, sort } = req.query;
 
@@ -79,7 +108,7 @@ async function run() {
 
         // GET /items - grouped price list by itemName
 
-        app.get('/items', async (req, res) => {
+        app.get('/items',verifyFBToken, async (req, res) => {
             try {
                 const items = await productCollection
                     .aggregate([
@@ -97,7 +126,7 @@ async function run() {
         });
 
         // Get user's watchlist products
-        app.get('/watchlist', async (req, res) => {
+        app.get('/watchlist',verifyFBToken, async (req, res) => {
             const email = req.query.email;
             if (!email) return res.status(400).send({ message: 'Email required' });
 
@@ -117,7 +146,7 @@ async function run() {
         });
 
         // GET /price-trends/:itemName
-        app.get('/price-trends/:itemName', async (req, res) => {
+        app.get('/price-trends/:itemName',verifyFBToken, async (req, res) => {
             const itemName = req.params.itemName;
 
             try {
@@ -136,7 +165,7 @@ async function run() {
 
 
         // GET: Approved & recent products (limit 6)
-        app.get('/approved-products', async (req, res) => {
+        app.get('/approved-products',verifyFBToken, async (req, res) => {
             try {
                 const today = new Date();
                 today.setHours(0, 0, 0, 0); // midnight
@@ -157,7 +186,7 @@ async function run() {
 
 
         // Get single product by id
-        app.get('/products/:id', async (req, res) => {
+        app.get('/products/:id',verifyFBToken, async (req, res) => {
             const { id } = req.params;
 
             // ✅ Validate ObjectId before using it
@@ -182,7 +211,7 @@ async function run() {
 
 
         // Get all ads for a vendor
-        app.get('/advertisements', async (req, res) => {
+        app.get('/advertisements',verifyFBToken, async (req, res) => {
             try {
                 const vendorEmail = req.query.vendorEmail;
                 if (!vendorEmail) {
@@ -201,7 +230,7 @@ async function run() {
         });
 
         // Add product to user's watchlist
-        app.post('/watchlist/:productId', async (req, res) => {
+        app.post('/watchlist/:productId',verifyFBToken, async (req, res) => {
             const { productId } = req.params;
             const { email } = req.query;
 
@@ -225,7 +254,7 @@ async function run() {
         });
 
         // user
-        app.post('/users', async (req, res) => {
+        app.post('/users',verifyFBToken, async (req, res) => {
             const email = req.body.email;
             const userExists = await usersCollection.findOne({ email });
 
@@ -240,7 +269,7 @@ async function run() {
 
 
         // Add new advertisement
-        app.post('/advertisements', async (req, res) => {
+        app.post('/advertisements',verifyFBToken, async (req, res) => {
             try {
                 const ad = req.body;
 
@@ -261,7 +290,7 @@ async function run() {
 
 
         // ✅ POST: Add New Product
-        app.get('/products', async (req, res) => {
+        app.get('/products',verifyFBToken, async (req, res) => {
             try {
                 const { startDate, endDate, sort } = req.query;
 
@@ -287,7 +316,7 @@ async function run() {
 
 
         // Update product by id
-        app.put('/products/:id', async (req, res) => {
+        app.put('/products/:id',verifyFBToken, async (req, res) => {
             try {
                 const { id } = req.params;
 
@@ -323,7 +352,7 @@ async function run() {
         });
 
         // Update advertisement (only by owner)
-        app.put('/advertisements/:id', async (req, res) => {
+        app.put('/advertisements/:id',verifyFBToken, async (req, res) => {
             try {
                 const { id } = req.params;
                 const updateData = req.body;
