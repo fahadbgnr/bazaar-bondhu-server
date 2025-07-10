@@ -18,7 +18,7 @@ app.use(express.json());
 const serviceAccount = require("./firebase-admin-key.json");
 
 admin.initializeApp({
-  credential: admin.credential.cert(serviceAccount)
+    credential: admin.credential.cert(serviceAccount)
 });
 
 
@@ -67,9 +67,20 @@ async function run() {
             }
         }
 
+        const verifyAdmin = async (req, res, next) => {
+            const email = req.decoded.email;
+            const query = { email }
+            const user = await usersCollection.findOne(query);
+            if (!user || user.role !== 'admin') {
+                return res.status(403).send({ message: 'forbidden access' })
+            }
+            next();
+        }
+
+
         // GET: Get All Products 
 
-        app.get('/products',verifyFBToken, async (req, res) => {
+        app.get('/products', async (req, res) => {
             try {
                 const { vendorEmail, status, startDate, endDate, sort } = req.query;
 
@@ -105,10 +116,9 @@ async function run() {
             }
         });
 
-
         // GET /items - grouped price list by itemName
 
-        app.get('/items',verifyFBToken, async (req, res) => {
+        app.get('/items', verifyFBToken, async (req, res) => {
             try {
                 const items = await productCollection
                     .aggregate([
@@ -126,7 +136,7 @@ async function run() {
         });
 
         // Get user's watchlist products
-        app.get('/watchlist',verifyFBToken, async (req, res) => {
+        app.get('/watchlist', verifyFBToken, async (req, res) => {
             const email = req.query.email;
             if (!email) return res.status(400).send({ message: 'Email required' });
 
@@ -146,7 +156,7 @@ async function run() {
         });
 
         // GET /price-trends/:itemName
-        app.get('/price-trends/:itemName',verifyFBToken, async (req, res) => {
+        app.get('/price-trends/:itemName', verifyFBToken, async (req, res) => {
             const itemName = req.params.itemName;
 
             try {
@@ -165,7 +175,7 @@ async function run() {
 
 
         // GET: Approved & recent products (limit 6)
-        app.get('/approved-products',verifyFBToken, async (req, res) => {
+        app.get('/approved-products', verifyFBToken, async (req, res) => {
             try {
                 const today = new Date();
                 today.setHours(0, 0, 0, 0); // midnight
@@ -186,7 +196,7 @@ async function run() {
 
 
         // Get single product by id
-        app.get('/products/:id',verifyFBToken, async (req, res) => {
+        app.get('/products/:id', verifyFBToken, async (req, res) => {
             const { id } = req.params;
 
             // ✅ Validate ObjectId before using it
@@ -211,7 +221,7 @@ async function run() {
 
 
         // Get all ads for a vendor
-        app.get('/advertisements',verifyFBToken, async (req, res) => {
+        app.get('/advertisements', verifyFBToken, async (req, res) => {
             try {
                 const vendorEmail = req.query.vendorEmail;
                 if (!vendorEmail) {
@@ -229,8 +239,45 @@ async function run() {
             }
         });
 
+        // GET: Get All Advertisements (Admin)
+        app.get('/all-advertisements', verifyFBToken, async (req, res) => {
+            try {
+                const ads = await advertisementsCollection.find().toArray();
+                res.send(ads);
+            } catch (error) {
+                console.error('Error fetching advertisements:', error);
+                res.status(500).send({ message: 'Internal Server Error' });
+            }
+        });
+
+        // / PATCH: Update Advertisement Status (Approve/Reject)
+        app.patch('/advertisements/:id/status', verifyFBToken, async (req, res) => {
+            const { id } = req.params;
+            const { status } = req.body;
+
+            if (!['approved', 'rejected', 'pending'].includes(status)) {
+                return res.status(400).send({ message: 'Invalid status value' });
+            }
+
+            try {
+                const result = await advertisementsCollection.updateOne(
+                    { _id: new ObjectId(id) },
+                    { $set: { status } }
+                );
+
+                if (result.modifiedCount === 0) {
+                    return res.status(404).send({ message: 'Advertisement not found or already in this status' });
+                }
+
+                res.send({ message: `Advertisement marked as ${status}`, modifiedCount: result.modifiedCount });
+            } catch (error) {
+                console.error('Error updating advertisement status:', error);
+                res.status(500).send({ message: 'Internal Server Error' });
+            }
+        });
+
         // Add product to user's watchlist
-        app.post('/watchlist/:productId',verifyFBToken, async (req, res) => {
+        app.post('/watchlist/:productId', verifyFBToken, async (req, res) => {
             const { productId } = req.params;
             const { email } = req.query;
 
@@ -253,23 +300,124 @@ async function run() {
             }
         });
 
-        // user
-        app.post('/users',verifyFBToken, async (req, res) => {
-            const email = req.body.email;
-            const userExists = await usersCollection.findOne({ email });
-
-            if (userExists) {
-                return res.status(200).send({ message: 'User already exists', inserted: false });
+        // admin
+        app.get("/users/search", verifyFBToken, async (req, res) => {
+            const emailQuery = req.query.email;
+            if (!emailQuery) {
+                return res.status(400).send({ message: "Missing email query" });
             }
 
-            const user = { ...req.body, watchlist: [] };
+            const regex = new RegExp(emailQuery, "i"); // case-insensitive partial match
+
+            try {
+                const users = await usersCollection
+                    .find({ email: { $regex: regex } })
+                    .limit(10)
+                    .toArray();
+                res.send(users);
+            } catch (error) {
+                console.error("Error searching users", error);
+                res.status(500).send({ message: "Error searching users" });
+            }
+        });
+
+        app.patch("/users/:id/role", verifyFBToken, async (req, res) => {
+            const { id } = req.params;
+            const { role } = req.body;
+
+            if (!["admin", "vendor", "user"].includes(role)) {
+                return res.status(400).send({ message: "Invalid role" });
+            }
+
+            try {
+                const result = await usersCollection.updateOne(
+                    { _id: new ObjectId(id) },
+                    { $set: { role } }
+                );
+                res.send({ message: `User role updated to ${role}`, result });
+            } catch (error) {
+                console.error("Error updating user role", error);
+                res.status(500).send({ message: "Failed to update user role" });
+            }
+        });
+
+        // GET: Get user role by email
+        app.get('/users/:email/role', verifyFBToken, async (req, res) => {
+            try {
+                const email = req.params.email;
+
+                if (!email) {
+                    return res.status(400).send({ message: 'Email is required' });
+                }
+
+                const user = await usersCollection.findOne({ email });
+
+                if (!user) {
+                    return res.status(404).send({ message: 'User not found' });
+                }
+
+                res.send({ role: user.role || 'user' });
+            } catch (error) {
+                console.error('Error getting user role:', error);
+                res.status(500).send({ message: 'Failed to get role' });
+            }
+        });
+
+        // user
+        app.get('/users', verifyFBToken, async (req, res) => {
+            try {
+                const users = await usersCollection.find().toArray();
+                res.send(users);
+            } catch (error) {
+                console.error("Error fetching users:", error);
+                res.status(500).send({ message: "Failed to fetch users" });
+            }
+        });
+        app.post('/users', async (req, res) => {
+            const email = req.body.email;
+            const userExists = await usersCollection.findOne({ email })
+            if (userExists) {
+                // update last log in
+                return res.status(200).send({ message: 'User already exists', inserted: false });
+            }
+            const user = req.body;
             const result = await usersCollection.insertOne(user);
             res.send(result);
-        });
+        })
+
+        // app.post('/users', verifyFBToken, async (req, res) => {
+        //     const email = req.body.email;
+        //     const userExists = await usersCollection.findOne({ email });
+
+        //     if (userExists) {
+        //         return res.status(200).send({ message: 'User already exists', inserted: false });
+        //     }
+        //     const result = await usersCollection.insertOne(user);
+        //     const user = { ...req.body, watchlist: [] };
+        //     res.send(result);
+        // });
+
+        // // Get user info by email (especially for role)
+        // app.get('/users/:email', verifyFBToken, async (req, res) => {
+        //     const email = req.params.email;
+
+        //     try {
+        //         const user = await usersCollection.findOne({ email });
+
+        //         if (!user) {
+        //             return res.status(404).send({ message: 'User not found' });
+        //         }
+
+        //         res.send({ role: user.role || 'customer' }); // default role: customer
+        //     } catch (error) {
+        //         console.error('❌ Error fetching user role:', error.message);
+        //         res.status(500).send({ message: 'Failed to fetch user role' });
+        //     }
+        // });
 
 
         // Add new advertisement
-        app.post('/advertisements',verifyFBToken, async (req, res) => {
+        app.post('/advertisements', verifyFBToken, async (req, res) => {
             try {
                 const ad = req.body;
 
@@ -289,34 +437,64 @@ async function run() {
         });
 
 
-        // ✅ POST: Add New Product
-        app.get('/products',verifyFBToken, async (req, res) => {
+
+        // ✅ POST: Add New Product (Only for vendors)
+        app.post('/products', verifyFBToken, async (req, res) => {
             try {
-                const { startDate, endDate, sort } = req.query;
+                const requesterEmail = req.decoded.email;
 
-                const query = {};
+                // 🔎 Step 2: Check if user is vendor
+                const user = await usersCollection.findOne({ email: requesterEmail });
 
-                if (startDate || endDate) {
-                    query.date = {};
-                    if (startDate) query.date.$gte = new Date(startDate);
-                    if (endDate) query.date.$lte = new Date(endDate);
+                if (!user || user.role !== 'vendor') {
+                    return res.status(403).send({ message: 'Only vendors can add products' });
                 }
 
-                // Sorting code here (optional)
+                // ✅ Step 3: Insert product
+                const product = req.body;
 
-                const products = await productCollection.find(query).toArray();
+                // Optional: You can auto-set vendorEmail to prevent spoofing
+                product.vendorEmail = requesterEmail;
+                product.status = 'pending'; // Default status
+                // product.date = new Date(product.date); // Ensure date is in Date format
 
-                res.send(products);
+                const result = await productCollection.insertOne(product);
+                res.status(201).send({ message: 'Product added successfully', insertedId: result.insertedId });
             } catch (error) {
-                console.error(error);
-                res.status(500).send({ message: 'Internal Server Error' });
+                console.error('Error adding product:', error);
+                res.status(500).send({ message: 'Internal server error' });
             }
         });
 
 
+        // ✅ POST: Add New Product
+        // app.get('/products', verifyFBToken, async (req, res) => {
+        //     try {
+        //         const { startDate, endDate, sort } = req.query;
+
+        //         const query = {};
+
+        //         if (startDate || endDate) {
+        //             query.date = {};
+        //             if (startDate) query.date.$gte = new Date(startDate);
+        //             if (endDate) query.date.$lte = new Date(endDate);
+        //         }
+
+        //         // Sorting code here (optional)
+
+        //         const products = await productCollection.find(query).toArray();
+
+        //         res.send(products);
+        //     } catch (error) {
+        //         console.error(error);
+        //         res.status(500).send({ message: 'Internal Server Error' });
+        //     }
+        // });
+
+
 
         // Update product by id
-        app.put('/products/:id',verifyFBToken, async (req, res) => {
+        app.put('/products/:id', verifyFBToken, async (req, res) => {
             try {
                 const { id } = req.params;
 
@@ -352,7 +530,7 @@ async function run() {
         });
 
         // Update advertisement (only by owner)
-        app.put('/advertisements/:id',verifyFBToken, async (req, res) => {
+        app.put('/advertisements/:id', verifyFBToken, async (req, res) => {
             try {
                 const { id } = req.params;
                 const updateData = req.body;
@@ -393,8 +571,37 @@ async function run() {
             }
         });
 
+        // ✅ PATCH: Update Product Status (Approve / Reject)
+        app.patch('/products/:id/status', verifyFBToken, async (req, res) => {
+            const { id } = req.params;
+            const { status } = req.body;
+
+            if (!['approved', 'rejected', 'pending'].includes(status)) {
+                return res.status(400).send({ message: 'Invalid status value' });
+            }
+
+            try {
+                const result = await productCollection.updateOne(
+                    { _id: new ObjectId(id) },
+                    { $set: { status } }
+                );
+
+                if (result.modifiedCount === 0) {
+                    return res.status(404).send({ message: 'Product not found or already in this status' });
+                }
+
+
+                res.send({ message: `Product marked as ${status}`, modifiedCount: result.modifiedCount });
+            } catch (error) {
+                console.error('Error updating product status:', error);
+                res.status(500).send({ message: 'Internal Server Error' });
+            }
+        });
+
+
+
         // Remove product from user's watchlist
-        app.delete('/watchlist/:productId', async (req, res) => {
+        app.delete('/watchlist/:productId', verifyFBToken, async (req, res) => {
             const { productId } = req.params;
             const { email } = req.query;
 
@@ -412,40 +619,71 @@ async function run() {
             }
         });
 
-        // Delete advertisement (only by owner)
-        app.delete('/advertisements/:id', async (req, res) => {
+        // // Delete advertisement (only by owner)
+        // app.delete('/advertisements/:id', async (req, res) => {
+        //     try {
+        //         const { id } = req.params;
+        //         const vendorEmail = req.query.vendorEmail;
+
+        //         if (!ObjectId.isValid(id)) {
+        //             return res.status(400).send({ message: 'Invalid advertisement ID' });
+        //         }
+        //         if (!vendorEmail) {
+        //             return res.status(400).send({ message: 'Vendor email required for authorization' });
+        //         }
+
+        //         // ✅ Ownership Check
+        //         const existingAd = await advertisementsCollection.findOne({ _id: new ObjectId(id) });
+        //         if (!existingAd) {
+        //             return res.status(404).send({ message: 'Advertisement not found' });
+        //         }
+        //         if (existingAd.vendorEmail !== vendorEmail) {
+        //             return res.status(403).send({ message: 'Not authorized to delete this advertisement' });
+        //         }
+
+        //         const result = await advertisementsCollection.deleteOne({ _id: new ObjectId(id) });
+        //         res.send(result);
+        //     } catch (error) {
+        //         console.error('❌ Error deleting advertisement:', error.message);
+        //         res.status(500).send({ message: 'Failed to delete advertisement' });
+        //     }
+        // });
+
+        // ✅ DELETE: Advertisement (Supports Admin & Vendor)
+        app.delete('/advertisements/:id', verifyFBToken, async (req, res) => {
             try {
                 const { id } = req.params;
-                const vendorEmail = req.query.vendorEmail;
+                const requesterEmail = req.decoded.email;
 
                 if (!ObjectId.isValid(id)) {
                     return res.status(400).send({ message: 'Invalid advertisement ID' });
                 }
-                if (!vendorEmail) {
-                    return res.status(400).send({ message: 'Vendor email required for authorization' });
+
+                const user = await usersCollection.findOne({ email: requesterEmail });
+                if (!user) {
+                    return res.status(403).send({ message: 'User not found or unauthorized' });
                 }
 
-                // ✅ Ownership Check
-                const existingAd = await advertisementsCollection.findOne({ _id: new ObjectId(id) });
-                if (!existingAd) {
+                const ad = await advertisementsCollection.findOne({ _id: new ObjectId(id) });
+                if (!ad) {
                     return res.status(404).send({ message: 'Advertisement not found' });
                 }
-                if (existingAd.vendorEmail !== vendorEmail) {
+
+                // ✅ Allow admin OR the original vendor to delete
+                if (user.role !== 'admin' && ad.vendorEmail !== requesterEmail) {
                     return res.status(403).send({ message: 'Not authorized to delete this advertisement' });
                 }
 
                 const result = await advertisementsCollection.deleteOne({ _id: new ObjectId(id) });
-                res.send(result);
+                res.send({ message: 'Advertisement deleted successfully', deletedCount: result.deletedCount });
             } catch (error) {
                 console.error('❌ Error deleting advertisement:', error.message);
                 res.status(500).send({ message: 'Failed to delete advertisement' });
             }
         });
 
-
-
         // DELETE: Delete a product by ID
-        app.delete('/products/:id', async (req, res) => {
+        app.delete('/products/:id', verifyFBToken, async (req, res) => {
             try {
                 const { id } = req.params;
                 const result = await productCollection.deleteOne({ _id: new ObjectId(id) });
