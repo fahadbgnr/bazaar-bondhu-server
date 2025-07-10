@@ -240,7 +240,7 @@ async function run() {
         });
 
         // GET: Get All Advertisements (Admin)
-        app.get('/all-advertisements', verifyFBToken, async (req, res) => {
+        app.get('/all-advertisements', verifyFBToken, verifyAdmin, async (req, res) => {
             try {
                 const ads = await advertisementsCollection.find().toArray();
                 res.send(ads);
@@ -251,7 +251,7 @@ async function run() {
         });
 
         // / PATCH: Update Advertisement Status (Approve/Reject)
-        app.patch('/advertisements/:id/status', verifyFBToken, async (req, res) => {
+        app.patch('/advertisements/:id/status', verifyFBToken, verifyAdmin, async (req, res) => {
             const { id } = req.params;
             const { status } = req.body;
 
@@ -275,6 +275,62 @@ async function run() {
                 res.status(500).send({ message: 'Internal Server Error' });
             }
         });
+
+
+        // Example backend route (Express)
+        app.get('/admin-stats', async (req, res) => {
+            try {
+                const totalUsers = await usersCollection.countDocuments();
+                const admins = await usersCollection.countDocuments({ role: 'admin' });
+                const vendor = await usersCollection.countDocuments({ role: 'vendor' });
+                const regularUsers = await usersCollection.countDocuments({ role: 'user' });
+
+                const approvedProducts = await productCollection.countDocuments({ status: 'approved' });
+                const rejectedProducts = await productCollection.countDocuments({ status: 'rejected' });
+
+                res.send({
+                    users: {
+                        total: totalUsers,
+                        admin: admins,
+                        vendor: vendor,
+                        user: regularUsers,
+                    },
+                    products: {
+                        approved: approvedProducts,
+                        rejected: rejectedProducts,
+                    },
+                });
+            } catch (error) {
+                console.error(error);
+                res.status(500).send({ message: 'Server Error' });
+            }
+        });
+        // ✅ GET: Vendor Dashboard Stats
+        app.get('/vendor-stats', verifyFBToken, async (req, res) => {
+            try {
+                const vendorEmail = req.decoded.email;
+
+                if (!vendorEmail) {
+                    return res.status(400).send({ message: 'Vendor email is required' });
+                }
+
+                const [productCount, adCount] = await Promise.all([
+                    productCollection.countDocuments({ vendorEmail }),
+                    advertisementsCollection.countDocuments({ vendorEmail }),
+                ]);
+
+                res.send({
+                    email: vendorEmail,
+                    productsAdded: productCount,
+                    advertisementsCreated: adCount,
+                });
+
+            } catch (error) {
+                console.error('❌ Error fetching vendor stats:', error);
+                res.status(500).send({ message: 'Internal server error' });
+            }
+        });
+
 
         // Add product to user's watchlist
         app.post('/watchlist/:productId', verifyFBToken, async (req, res) => {
@@ -301,7 +357,7 @@ async function run() {
         });
 
         // admin
-        app.get("/users/search", verifyFBToken, async (req, res) => {
+        app.get("/users/search", verifyFBToken, verifyAdmin, async (req, res) => {
             const emailQuery = req.query.email;
             if (!emailQuery) {
                 return res.status(400).send({ message: "Missing email query" });
@@ -321,7 +377,7 @@ async function run() {
             }
         });
 
-        app.patch("/users/:id/role", verifyFBToken, async (req, res) => {
+        app.patch("/users/:id/role", verifyFBToken, verifyAdmin, async (req, res) => {
             const { id } = req.params;
             const { role } = req.body;
 
@@ -364,7 +420,7 @@ async function run() {
         });
 
         // user
-        app.get('/users', verifyFBToken, async (req, res) => {
+        app.get('/users', verifyFBToken, verifyAdmin, async (req, res) => {
             try {
                 const users = await usersCollection.find().toArray();
                 res.send(users);
@@ -619,35 +675,6 @@ async function run() {
             }
         });
 
-        // // Delete advertisement (only by owner)
-        // app.delete('/advertisements/:id', async (req, res) => {
-        //     try {
-        //         const { id } = req.params;
-        //         const vendorEmail = req.query.vendorEmail;
-
-        //         if (!ObjectId.isValid(id)) {
-        //             return res.status(400).send({ message: 'Invalid advertisement ID' });
-        //         }
-        //         if (!vendorEmail) {
-        //             return res.status(400).send({ message: 'Vendor email required for authorization' });
-        //         }
-
-        //         // ✅ Ownership Check
-        //         const existingAd = await advertisementsCollection.findOne({ _id: new ObjectId(id) });
-        //         if (!existingAd) {
-        //             return res.status(404).send({ message: 'Advertisement not found' });
-        //         }
-        //         if (existingAd.vendorEmail !== vendorEmail) {
-        //             return res.status(403).send({ message: 'Not authorized to delete this advertisement' });
-        //         }
-
-        //         const result = await advertisementsCollection.deleteOne({ _id: new ObjectId(id) });
-        //         res.send(result);
-        //     } catch (error) {
-        //         console.error('❌ Error deleting advertisement:', error.message);
-        //         res.status(500).send({ message: 'Failed to delete advertisement' });
-        //     }
-        // });
 
         // ✅ DELETE: Advertisement (Supports Admin & Vendor)
         app.delete('/advertisements/:id', verifyFBToken, async (req, res) => {
