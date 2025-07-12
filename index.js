@@ -199,6 +199,7 @@ async function run() {
             const { id } = req.params;
             const { date } = req.query;
 
+            
             if (!date) return res.status(400).send({ message: 'Date is required' });
 
             try {
