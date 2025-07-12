@@ -3,8 +3,10 @@ const cors = require('cors');
 const dotenv = require('dotenv');
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 const admin = require("firebase-admin");
+
 // Load environment variables from .env file
 dotenv.config();
+const stripe = require('stripe')(process.env.PAYMENT_GATEWAY_KEY);
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -43,6 +45,8 @@ async function run() {
         const usersCollection = database.collection('users')
         const productCollection = database.collection('products');
         const advertisementsCollection = database.collection('advertisements');
+        const reviewsCollection = database.collection('reviews');
+        const paymentsCollection = database.collection('payments');
 
 
         // custom middlewares
@@ -186,20 +190,20 @@ async function run() {
         // GET /products/:id/reviews
         app.get('/products/:id/reviews', async (req, res) => {
             const { id } = req.params;
-
             try {
-                const product = await productCollection.findOne({ _id: new ObjectId(id) }, { projection: { reviews: 1 } });
-                res.send(product.reviews || []);
+                const reviews = await reviewsCollection.find({ productId: new ObjectId(id) }).sort({ date: -1 }).toArray();
+                res.send(reviews);
             } catch (error) {
                 res.status(500).send({ message: 'Failed to fetch reviews' });
             }
         });
+
         // GET /products/:id/price-history?date=YYYY-MM-DD
         app.get('/products/:id/price-history', async (req, res) => {
             const { id } = req.params;
             const { date } = req.query;
 
-            
+
             if (!date) return res.status(400).send({ message: 'Date is required' });
 
             try {
@@ -307,7 +311,7 @@ async function run() {
         });
 
         // GET: Get All Advertisements (Admin)
-        app.get('/all-advertisements', verifyFBToken, verifyAdmin, async (req, res) => {
+        app.get('/all-advertisements', verifyFBToken, async (req, res) => {
             try {
                 const ads = await advertisementsCollection.find().toArray();
                 res.send(ads);
@@ -372,6 +376,54 @@ async function run() {
                 res.status(500).send({ message: 'Server Error' });
             }
         });
+
+        app.get('/advertisements/current', async (req, res) => {
+            try {
+                const ads = await advertisementsCollection
+                    .find({ status: 'approved' })
+                    .sort({ createdAt: -1 })
+                    .toArray();
+                res.send(ads);
+            } catch (error) {
+                console.error('Failed to fetch advertisements:', error);
+                res.status(500).send({ message: 'Internal Server Error' });
+            }
+        });
+
+        // // GET /orders - get all orders (admin only)
+        // app.get('/orders', verifyFBToken, verifyAdmin, async (req, res) => {
+        //     try {
+        //         const orders = await paymentsCollection.find().sort({ createdAt: -1 }); // latest first
+        //         res.status(200);
+        //     } catch (err) {
+        //         res.status(500).send({ message: 'Failed to fetch orders', error: err.message });
+        //     }
+        // });
+
+
+        // GET /api/products-latest
+        app.get('/products-latest', async (req, res) => {
+            try {
+                const today = new Date();
+                today.setHours(0, 0, 0, 0); // Reset to start of today
+
+                // Fetch only approved products with date up to today, limit 6
+                const products = await productCollection
+                    .find({
+                        status: 'approved',
+                        date: { $lte: today.toISOString() }
+                    })
+                    .sort({ date: -1 })  // latest first
+                    .limit(6)
+                    .toArray();
+
+                res.send(products);
+            } catch (error) {
+                console.error('Failed to fetch products:', error);
+                res.status(500).send({ message: 'Internal Server Error' });
+            }
+        });
+
         // ✅ GET: Vendor Dashboard Stats
         app.get('/vendor-stats', verifyFBToken, async (req, res) => {
             try {
@@ -401,20 +453,24 @@ async function run() {
         // POST /products/:id/reviews
         app.post('/products/:id/reviews', verifyFBToken, async (req, res) => {
             const { id } = req.params;
-            const { userName, userEmail, rating, comment, date } = req.body;
+            const { userName, userEmail, rating, comment } = req.body;
+
+            if (!rating || rating < 1 || rating > 5) {
+                return res.status(400).send({ message: 'Rating must be between 1 and 5' });
+            }
 
             try {
-                const result = await productCollection.updateOne(
-                    { _id: new ObjectId(id) },
-                    {
-                        $push: {
-                            reviews: { userName, userEmail, rating, comment, date }
-                        }
-                    }
-                );
-                res.send({ message: 'Review submitted', modifiedCount: result.modifiedCount });
+                const newReview = {
+                    productId: new ObjectId(id),
+                    userName,
+                    userEmail,
+                    rating,
+                    comment,
+                    date: new Date(),
+                };
+                await reviewsCollection.insertOne(newReview);
+                res.send({ message: 'Review submitted' });
             } catch (error) {
-                console.error('Error submitting review:', error);
                 res.status(500).send({ message: 'Internal server error' });
             }
         });
@@ -810,6 +866,73 @@ async function run() {
             } catch (error) {
                 console.error('Error deleting product:', error);
                 res.status(500).send({ error: 'Failed to delete product' });
+            }
+        });
+
+        app.get('/payments', verifyFBToken, async (req, res) => {
+            try {
+                const userEmail = req.query.email;
+                console.log('decoded', req.decoded)
+                if (req.decoded.email !== userEmail) {
+                    return res.status(403).send({ message: 'forbidden access' })
+                }
+
+
+                const query = userEmail ? { email: userEmail } : {};
+                const options = { sort: { paid_at: -1 } }; // Latest first
+
+                const payments = await paymentsCollection.find(query, options).toArray();
+                res.send(payments);
+            } catch (error) {
+                console.error('Error fetching payment history:', error);
+                res.status(500).send({ message: 'Failed to get payments' });
+            }
+        });
+
+        // POST: Record payment and update parcel status
+        app.post('/payments', async (req, res) => {
+            try {
+                const { id, email, amount, paymentMethod, transactionId, itemName, marketName } = req.body;
+
+
+                const paymentDoc = {
+                    id,
+                    email,
+                    amount,
+                    itemName,
+                    marketName,
+                    paymentMethod,
+                    transactionId,
+                    paid_at_string: new Date().toISOString(),
+                    paid_at: new Date(),
+                };
+
+                const paymentResult = await paymentsCollection.insertOne(paymentDoc);
+
+                res.status(201).send({
+                    message: 'Payment recorded successfully',
+                    insertedId: paymentResult.insertedId,
+                });
+
+            } catch (error) {
+                console.error('Payment processing failed:', error);
+                res.status(500).send({ message: 'Failed to record payment' });
+            }
+        });
+
+
+        app.post('/create-payment-intent', async (req, res) => {
+            const amountInCents = req.body.amountInCents
+            try {
+                const paymentIntent = await stripe.paymentIntents.create({
+                    amount: amountInCents, // Amount in cents
+                    currency: 'usd',
+                    payment_method_types: ['card'],
+                });
+
+                res.json({ clientSecret: paymentIntent.client_secret });
+            } catch (error) {
+                res.status(500).json({ error: error.message });
             }
         });
 
