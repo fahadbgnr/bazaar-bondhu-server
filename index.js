@@ -77,6 +77,17 @@ async function run() {
             next();
         }
 
+        const verifyVendor = async (req, res, next) => {
+            const email = req.decoded.email;
+            const query = { email }
+            const user = await usersCollection.findOne(query);
+            if (!user || user.role !== 'vendor') {
+                return res.status(403).send({ message: 'forbidden access' })
+            }
+            next();
+        }
+
+
 
         // GET: Get All Products 
 
@@ -171,6 +182,61 @@ async function run() {
                 res.status(500).send({ message: 'Server error' });
             }
         });
+
+        // GET /products/:id/reviews
+        app.get('/products/:id/reviews', async (req, res) => {
+            const { id } = req.params;
+
+            try {
+                const product = await productCollection.findOne({ _id: new ObjectId(id) }, { projection: { reviews: 1 } });
+                res.send(product.reviews || []);
+            } catch (error) {
+                res.status(500).send({ message: 'Failed to fetch reviews' });
+            }
+        });
+        // GET /products/:id/price-history?date=YYYY-MM-DD
+        app.get('/products/:id/price-history', async (req, res) => {
+            const { id } = req.params;
+            const { date } = req.query;
+
+            if (!date) return res.status(400).send({ message: 'Date is required' });
+
+            try {
+                const product = await productCollection.findOne(
+                    { _id: new ObjectId(id) },
+                    { projection: { items: 1, date: 1, marketName: 1, itemName: 1 } }
+                );
+
+                if (!product) return res.status(404).send({ message: 'Product not found' });
+
+                // ✅ Match string date directly
+                const matchedProduct = await productCollection.findOne({
+                    marketName: product.marketName,
+                    itemName: product.itemName,
+                    date: date  // direct string match
+                });
+
+                if (!matchedProduct || !matchedProduct.priceHistory) {
+                    return res.send([]);
+                }
+
+                // Find historical prices matching the date from priceHistory array
+                const matchedHistory = matchedProduct.priceHistory.filter(ph => ph.date === date);
+
+                // Optional: format for chart
+                const chartData = matchedHistory.map(ph => ({
+                    itemName: product.itemName,
+                    price: ph.price,
+                }));
+
+                res.send(chartData);
+            } catch (error) {
+                console.error(error);
+                res.status(500).send({ message: 'Error fetching price history' });
+            }
+        });
+
+
 
 
 
@@ -331,6 +397,55 @@ async function run() {
             }
         });
 
+        // POST /products/:id/reviews
+        app.post('/products/:id/reviews', verifyFBToken, async (req, res) => {
+            const { id } = req.params;
+            const { userName, userEmail, rating, comment, date } = req.body;
+
+            try {
+                const result = await productCollection.updateOne(
+                    { _id: new ObjectId(id) },
+                    {
+                        $push: {
+                            reviews: { userName, userEmail, rating, comment, date }
+                        }
+                    }
+                );
+                res.send({ message: 'Review submitted', modifiedCount: result.modifiedCount });
+            } catch (error) {
+                console.error('Error submitting review:', error);
+                res.status(500).send({ message: 'Internal server error' });
+            }
+        });
+
+        app.post('/watchlist', verifyFBToken, async (req, res) => {
+            const { userEmail, productId } = req.body;
+
+            if (!userEmail || !productId) {
+                return res.status(400).send({ message: 'userEmail and productId are required' });
+            }
+            const user = await usersCollection.findOne({ email: userEmail });
+            if (!user) return res.status(404).send({ message: 'User not found' });
+
+
+            if (user.role === 'admin' || user.role === 'vendor') {
+                return res.status(403).send({ message: 'Admins and vendors cannot add to watchlist' });
+            }
+
+            try {
+
+                const result = await usersCollection.updateOne(
+                    { email: userEmail },
+                    { $addToSet: { watchlist: productId } }
+                );
+
+                res.send({ message: 'Added to watchlist', modifiedCount: result.modifiedCount });
+            } catch (error) {
+                console.error('Error adding to watchlist:', error);
+                res.status(500).send({ message: 'Failed to add to watchlist' });
+            }
+        });
+
 
         // Add product to user's watchlist
         app.post('/watchlist/:productId', verifyFBToken, async (req, res) => {
@@ -441,35 +556,6 @@ async function run() {
             res.send(result);
         })
 
-        // app.post('/users', verifyFBToken, async (req, res) => {
-        //     const email = req.body.email;
-        //     const userExists = await usersCollection.findOne({ email });
-
-        //     if (userExists) {
-        //         return res.status(200).send({ message: 'User already exists', inserted: false });
-        //     }
-        //     const result = await usersCollection.insertOne(user);
-        //     const user = { ...req.body, watchlist: [] };
-        //     res.send(result);
-        // });
-
-        // // Get user info by email (especially for role)
-        // app.get('/users/:email', verifyFBToken, async (req, res) => {
-        //     const email = req.params.email;
-
-        //     try {
-        //         const user = await usersCollection.findOne({ email });
-
-        //         if (!user) {
-        //             return res.status(404).send({ message: 'User not found' });
-        //         }
-
-        //         res.send({ role: user.role || 'customer' }); // default role: customer
-        //     } catch (error) {
-        //         console.error('❌ Error fetching user role:', error.message);
-        //         res.status(500).send({ message: 'Failed to fetch user role' });
-        //     }
-        // });
 
 
         // Add new advertisement
@@ -495,7 +581,7 @@ async function run() {
 
 
         // ✅ POST: Add New Product (Only for vendors)
-        app.post('/products', verifyFBToken, async (req, res) => {
+        app.post('/products', verifyFBToken, verifyVendor, async (req, res) => {
             try {
                 const requesterEmail = req.decoded.email;
 
