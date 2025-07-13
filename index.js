@@ -47,6 +47,7 @@ async function run() {
         const advertisementsCollection = database.collection('advertisements');
         const reviewsCollection = database.collection('reviews');
         const paymentsCollection = database.collection('payments');
+        const watchlistCollection = database.collection('watchlist');
 
 
         // custom middlewares
@@ -390,7 +391,7 @@ async function run() {
             }
         });
 
-        // // GET /orders - get all orders (admin only)
+        // GET /orders - get all orders (admin only)
         app.get('/admin/all-orders', verifyFBToken, async (req, res) => {
             try {
                 // Optionally, check for admin role using req.decoded
@@ -670,34 +671,6 @@ async function run() {
                 res.status(500).send({ message: 'Internal server error' });
             }
         });
-
-
-        // ✅ POST: Add New Product
-        // app.get('/products', verifyFBToken, async (req, res) => {
-        //     try {
-        //         const { startDate, endDate, sort } = req.query;
-
-        //         const query = {};
-
-        //         if (startDate || endDate) {
-        //             query.date = {};
-        //             if (startDate) query.date.$gte = new Date(startDate);
-        //             if (endDate) query.date.$lte = new Date(endDate);
-        //         }
-
-        //         // Sorting code here (optional)
-
-        //         const products = await productCollection.find(query).toArray();
-
-        //         res.send(products);
-        //     } catch (error) {
-        //         console.error(error);
-        //         res.status(500).send({ message: 'Internal Server Error' });
-        //     }
-        // });
-
-
-
         // Update product by id
         app.put('/products/:id', verifyFBToken, async (req, res) => {
             try {
@@ -875,19 +848,34 @@ async function run() {
             }
         });
 
+        app.get('/watchlist', verifyFBToken, async (req, res) => {
+            const email = req.query.email;
+            if (req.decoded.email !== email) {
+                return res.status(403).send({ message: 'forbidden access' });
+            }
+            const watchlist = await watchlistCollection.find({ email }).toArray();
+            res.send(watchlist);
+        });
+
         app.get('/payments', verifyFBToken, async (req, res) => {
             try {
                 const userEmail = req.query.email;
-                console.log('decoded', req.decoded)
-                if (req.decoded.email !== userEmail) {
-                    return res.status(403).send({ message: 'forbidden access' })
+
+                if (!userEmail) {
+                    return res.status(400).send({ message: 'Email query parameter is required' });
                 }
 
+                console.log('decoded', req.decoded);
 
-                const query = userEmail ? { email: userEmail } : {};
-                const options = { sort: { paid_at: -1 } }; // Latest first
+                if (!req.decoded || req.decoded.email !== userEmail) {
+                    return res.status(403).send({ message: 'forbidden access' });
+                }
 
-                const payments = await paymentsCollection.find(query, options).toArray();
+                const payments = await paymentsCollection
+                    .find({ email: userEmail })
+                    .sort({ paid_at: -1 })
+                    .toArray();
+
                 res.send(payments);
             } catch (error) {
                 console.error('Error fetching payment history:', error);
