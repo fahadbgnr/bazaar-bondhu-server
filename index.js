@@ -391,14 +391,20 @@ async function run() {
         });
 
         // // GET /orders - get all orders (admin only)
-        // app.get('/orders', verifyFBToken, verifyAdmin, async (req, res) => {
-        //     try {
-        //         const orders = await paymentsCollection.find().sort({ createdAt: -1 }); // latest first
-        //         res.status(200);
-        //     } catch (err) {
-        //         res.status(500).send({ message: 'Failed to fetch orders', error: err.message });
-        //     }
-        // });
+        app.get('/admin/all-orders', verifyFBToken, async (req, res) => {
+            try {
+                // Optionally, check for admin role using req.decoded
+                const allOrders = await paymentsCollection
+                    .find({})
+                    .sort({ paid_at: -1 })
+                    .toArray();
+
+                res.send(allOrders);
+            } catch (error) {
+                console.error('Error fetching all orders:', error);
+                res.status(500).send({ message: 'Failed to fetch all orders' });
+            }
+        });
 
 
         // GET /api/products-latest
