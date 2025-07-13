@@ -98,7 +98,7 @@ async function run() {
 
         app.get('/products', async (req, res) => {
             try {
-                const { vendorEmail, status, startDate, endDate, sort } = req.query;
+                const { vendorEmail, status, startDate, endDate, sort, page = 1, limit = 9 } = req.query;
 
                 const query = {};
 
@@ -116,21 +116,42 @@ async function run() {
                     if (endDate) query.date.$lte = new Date(endDate);
                 }
 
-                // Sorting options
                 let sortOption = {};
                 if (sort === 'price_asc') sortOption.pricePerUnit = 1;
                 else if (sort === 'price_desc') sortOption.pricePerUnit = -1;
                 else if (sort === 'date_asc') sortOption.date = 1;
                 else if (sort === 'date_desc') sortOption.date = -1;
 
-                const products = await productCollection.find(query).sort(sortOption).toArray();
+                // convert page and limit to integers
+                const pageNum = parseInt(page);
+                const limitNum = parseInt(limit);
+                const skip = (pageNum - 1) * limitNum;
 
-                res.send(products);
+                // get total count for pagination
+                const totalCount = await productCollection.countDocuments(query);
+
+                // fetch paginated results
+                const products = await productCollection
+                    .find(query)
+                    .sort(sortOption)
+                    .skip(skip)
+                    .limit(limitNum)
+                    .toArray();
+
+                const totalPages = Math.ceil(totalCount / limitNum);
+
+                res.send({
+                    products,
+                    totalPages,
+                    currentPage: pageNum,
+                    totalCount
+                });
             } catch (error) {
                 console.error('Error fetching products:', error);
                 res.status(500).send({ message: 'Internal server error' });
             }
         });
+
 
         // GET /items - grouped price list by itemName
 
@@ -601,13 +622,27 @@ async function run() {
         // user
         app.get('/users', verifyFBToken, verifyAdmin, async (req, res) => {
             try {
-                const users = await usersCollection.find().toArray();
+                const search = req.query.search;
+                const query = search
+                    ? {
+                        $or: [
+                            { email: { $regex: search, $options: 'i' } },
+                            { displayName: { $regex: search, $options: 'i' } },
+                            { name: { $regex: search, $options: 'i' } }
+                        ]
+                    }
+                    : {};
+
+                const users = await usersCollection.find(query).toArray();
                 res.send(users);
             } catch (error) {
                 console.error("Error fetching users:", error);
                 res.status(500).send({ message: "Failed to fetch users" });
             }
         });
+
+
+
         app.post('/users', async (req, res) => {
             const email = req.body.email;
             const userExists = await usersCollection.findOne({ email })
