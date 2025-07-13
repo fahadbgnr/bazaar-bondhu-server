@@ -112,8 +112,8 @@ async function run() {
 
                 if (startDate || endDate) {
                     query.date = {};
-                    if (startDate) query.date.$gte = new Date(startDate);
-                    if (endDate) query.date.$lte = new Date(endDate);
+                    if (startDate) query.date.$gte = startDate;
+                    if (endDate) query.date.$lte = endDate;
                 }
 
                 let sortOption = {};
