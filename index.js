@@ -151,6 +151,34 @@ async function run() {
                 res.status(500).send({ message: 'Internal server error' });
             }
         });
+        // PATCH /products/:id/reject
+        app.patch('/products/:id/reject', verifyFBToken, verifyAdmin, async (req, res) => {
+            const { id } = req.params;
+            const { rejectionReason, rejectionFeedback } = req.body;
+
+            if (!rejectionReason || !rejectionFeedback) {
+                return res.status(400).send({ message: "Rejection reason & feedback required" });
+            }
+
+            try {
+                const result = await productCollection.updateOne(
+                    { _id: new ObjectId(id) },
+                    {
+                        $set: {
+                            status: "rejected",
+                            rejectionReason,
+                            rejectionFeedback,
+                            rejectedAt: new Date()
+                        }
+                    }
+                );
+
+                res.send({ message: "Product rejected", result });
+            } catch (error) {
+                console.error('Error rejecting product:', error);
+                res.status(500).send({ message: "Failed to reject product" });
+            }
+        });
 
 
         // GET /items - grouped price list by itemName
