@@ -456,29 +456,32 @@ async function run() {
             }
         });
 
-
-        // GET /api/products-latest
+        // GET /products-latest
         app.get('/products-latest', async (req, res) => {
             try {
                 const today = new Date();
-                today.setHours(0, 0, 0, 0); // Reset to start of today
+                today.setHours(23, 59, 59, 999);
+                const todayStr = today.toISOString().split('T')[0];
 
-                // Fetch only approved products with date up to today, limit 6
                 const products = await productCollection
                     .find({
                         status: 'approved',
-                        date: { $lte: today.toISOString() }
+                        date: { $lte: todayStr }
                     })
-                    .sort({ date: -1 })  // latest first
+                    .sort({ date: -1 })
                     .limit(6)
                     .toArray();
 
                 res.send(products);
             } catch (error) {
-                console.error('Failed to fetch products:', error);
+                console.error('Failed to fetch latest products:', error);
                 res.status(500).send({ message: 'Internal Server Error' });
             }
         });
+
+
+
+
 
         // ✅ GET: Vendor Dashboard Stats
         app.get('/vendor-stats', verifyFBToken, async (req, res) => {
